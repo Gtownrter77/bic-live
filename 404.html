@@ -59,7 +59,7 @@
     }
     .hotline a { color: inherit; }
     .box { border: 1px solid var(--primary); padding: 1rem; margin: 1rem 0; }
-    .hidden { display: none; }
+    .hidden { display: none !important; }
     footer { text-align: center; color: var(--muted); font-size: .8rem; padding: 2rem 1rem 4rem; border-top: 1px solid var(--border); }
     .cover {
       position: fixed; inset: 0; z-index: 20; background: #1a120c url("") center/cover;
@@ -144,22 +144,37 @@ const state = {
   speaking: false
 };
 
+let currentUtterance = null;
+
 function speak(text, onEnd, onFail) {
+  if (!("speechSynthesis" in window)) {
+    if (onFail) onFail();
+    return;
+  }
   try {
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.rate = 0.88;
+    currentUtterance = u;
     state.speaking = true;
-    u.onend = () => { state.speaking = false; onEnd && onEnd(); };
-    u.onerror = (e) => {
-      const r = e.error || "";
-      if (r === "interrupted" || r === "canceled") return;
+
+    u.onend = () => {
       state.speaking = false;
-      onFail && onFail();
+      currentUtterance = null;
+      if (onEnd) onEnd();
+    };
+    u.onerror = (e) => {
+      state.speaking = false;
+      currentUtterance = null;
+      const r = (e && e.error) || "";
+      if (r === "interrupted" || r === "canceled") return;
+      if (onFail) onFail();
     };
     window.speechSynthesis.speak(u);
   } catch {
-    onFail && onFail();
+    state.speaking = false;
+    currentUtterance = null;
+    if (onFail) onFail();
   }
 }
 
@@ -168,6 +183,16 @@ function bounce() {
   sessionStorage.removeItem("bic-heard-open");
   location.hash = "house";
   location.reload();
+}
+
+function escapeHTML(str) {
+  if (!str) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
 }
 
 function prayers() {
@@ -203,7 +228,17 @@ function pageHouse() {
         location.hash = "story";
         render();
       }, () => {
-        document.getElementById("try").textContent = "Try again. If you cannot pray with us, we will not pray for you.";
+        const tryEl = document.getElementById("try");
+        tryEl.innerHTML = `Try again. Or <button class="btn-ghost" id="readOpen" type="button" style="padding:0 .5rem; min-height:30px; font-size:.8rem;">I have read the prayer</button>`;
+        const btn = document.getElementById("readOpen");
+        if (btn) {
+          btn.onclick = () => {
+            sessionStorage.setItem("bic-heard-open", "1");
+            state.heardOpen = true;
+            location.hash = "story";
+            render();
+          };
+        }
       });
     };
     return;
@@ -233,7 +268,7 @@ function pageUnion() {
     <p>Thank you for joining this group. You are not alone. Support this community and we will support you.</p>
     <p class="kicker">Prayer requests</p>
     <p class="muted">We acknowledge every request laid down. You have been heard.</p>
-    ${listed.length ? "<ul>" + listed.map(p => `<li>${p.name}${p.forWhom ? " · for " + p.forWhom : ""}</li>`).join("") + "</ul>" : "<p class='muted'>The list is waiting.</p>"}
+    ${listed.length ? "<ul>" + listed.map(p => `<li>${escapeHTML(p.name)}${p.forWhom ? " · for " + escapeHTML(p.forWhom) : ""}</li>`).join("") + "</ul>" : "<p class='muted'>The list is waiting.</p>"}
     <p class="kicker">Sponsors</p>
     <p class="muted">None right now. We will.</p>
     <p class="kicker">Today’s word</p>
@@ -260,10 +295,13 @@ function pageList() {
     savePrayer({ name: f.name.value, forWhom: f.forWhom.value, body: f.body.value, share: f.share.checked, at: Date.now() });
     document.getElementById("heard").textContent = "You have been heard. You have been added to our prayers list. The LORD hath heard my supplication; the LORD will receive my prayer. — Psalm 6:9";
     f.reset();
-    const row = document.createElement("div");
-    row.className = "row";
-    row.innerHTML = `<a class="btn" href="#purse">The purse</a>`;
-    app.appendChild(row);
+    if (!document.getElementById("toPurseRow")) {
+      const row = document.createElement("div");
+      row.id = "toPurseRow";
+      row.className = "row";
+      row.innerHTML = `<a class="btn" href="#purse">The purse</a>`;
+      app.appendChild(row);
+    }
   };
 }
 
@@ -292,7 +330,16 @@ function pageClose() {
       state.heardClose = true;
       document.getElementById("try").textContent = "Amen.";
     }, () => {
-      document.getElementById("try").textContent = "Try again. If you cannot pray with us, we will not pray for you.";
+      const tryEl = document.getElementById("try");
+      tryEl.innerHTML = `Try again. Or <button class="btn-ghost" id="readClose" type="button" style="padding:0 .5rem; min-height:30px; font-size:.8rem;">I have read the blessing</button>`;
+      const btn = document.getElementById("readClose");
+      if (btn) {
+        btn.onclick = () => {
+          sessionStorage.setItem("bic-heard-close", "1");
+          state.heardClose = true;
+          tryEl.textContent = "Amen.";
+        };
+      }
     });
   };
 }
